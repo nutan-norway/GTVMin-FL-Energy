@@ -1,6 +1,6 @@
 # Revised code for GTVMIN-FL Heterogeneity Analysis
 # Author: Nutan Gupta, University of Inland Norway
-# Date: 10 November 2026
+# Date: 30 November 2026
 
 """
 Quantitative characterization of national energy-system heterogeneity

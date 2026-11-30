@@ -1,6 +1,6 @@
 # Revised code for GTVMIN-FL Experiments
 # Author: Nutan Gupta, University of Inland Norway
-# Date: 10 November 2026
+# Date: 30 November 2026
 
 """
 Runs every experiment and writes CSVs/figures to
@@ -32,7 +32,7 @@ LAMBDA_PATH = [0.0, 1e-3, 1e-2, 1e-1, 0.3, 1.0, 3.0, 10.0, 30.0, 100.0, 1000.0, 
 
 def convergence_trace(panel, spec, origin, lambdas, n_val=3, min_fit=6):
     """Objective value and distance to the exact GTVMin solution per
-    federated round, at one origin, for the similarity graph (R4.1)."""
+    federated round, at one origin, for the similarity graph."""
     nodes = panel.countries
     train = {}
     for n in nodes:

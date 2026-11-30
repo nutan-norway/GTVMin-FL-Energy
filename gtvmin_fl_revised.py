@@ -1,6 +1,6 @@
 # Revised code for GTVMIN-FL
 # Author: Nutan Gupta, University of Inland Norway
-# Date: 10 November 2026
+# Date: 30 November 2026
 
 import warnings
 
@@ -85,9 +85,9 @@ ORIGINAL_FL = dict(learning_rate=0.005, num_rounds=30, lambda_param=0.05,
 class EnergyPanel:
     """
     Country panel with a common evaluation window. A country is included
-    if it has complete primary energy, GDP and population data for every
+    iff it has complete primary energy, GDP and population data for every
     year from (first_target_year - 2) to last_year; this is the explicit
-    country-selection rule.
+    country-selection rule reported in the paper.
     """
 
     def __init__(self, data_path, countries, first_target_year=1996,
@@ -120,7 +120,7 @@ class EnergyPanel:
         E, gdp, pop = d[TARGET], d['gdp'], d['population']
         out = pd.DataFrame({'year': years, 'E': at(E, 0), 'E_prev': at(E, 1)})
         if spec == 'levels':
-            # specification: lag-1 levels, target in TWh.
+            # Submitted specification: lag-1 levels, target in TWh.
             X = np.column_stack([at(E, 1), at(gdp, 1), at(pop, 1)])
             y = at(E, 0)
         elif spec == 'growth':
@@ -139,7 +139,7 @@ class EnergyPanel:
     def profile_means(self, max_year=None):
         """Mean lag-1 (energy, GDP, population) levels per country, using
         target years <= max_year only (None = full history, i.e. the leaky
-        construction of the previous version)."""
+        construction of the submitted paper)."""
         rows = []
         for c in self.countries:
             d = self.designs['levels'][c]
@@ -454,9 +454,10 @@ class PooledModel:
                       submitted 'global standardization' baseline). For
                       growth rates no scaling is applied.
       scale='local' : each country's data in its own LocalTransform units,
-                      then pooled.
+                      then pooled (global forecasting model, Montero-Manso
+                      & Hyndman 2021).
       fe=True       : country-specific intercepts, UNPENALIZED (the
-                      earlier version code shrank the dummies with Ridge).
+                      submitted code shrank the dummies with Ridge).
     """
 
     def __init__(self, spec, scale='global', fe=False):
@@ -534,12 +535,25 @@ def tune_beta_pooled(train, nodes, spec, scale, fe, grid, n_val, min_fit):
 class HierarchicalModel:
     """
     Mixed-effects partial pooling (R2, R4.7): y = x'(b + u_c) + (a + v_c) + e,
-    random intercept and slopes per country, fit by REML on data in each
-    country's LocalTransform units. Falls back to fewer random slopes if
-    the full covariance does not converge; the variant used is recorded.
+    with a random intercept and independent random slopes per country
+    (diagonal random-effects covariance), fit by REML on data in each
+    country's LocalTransform units.
+
+    Round-2 revision (R2.1). The first revision used a full (unstructured)
+    4x4 random-effects covariance, maximized with L-BFGS only, and fell back
+    to fewer random slopes whenever statsmodels' convergence flag was False.
+    That covariance (10 parameters from <= 30 groups) is weakly identified
+    and close to singular, L-BFGS often stopped 5-65 log-likelihood units
+    below the optimum (sometimes with the flag set), and the variant chosen
+    therefore differed between machines. The diagonal covariance has four
+    variance parameters, is well identified, and two independent
+    derivative-free optimizers (Powell, Nelder-Mead) reach the same optimum;
+    the fit with the higher REML log-likelihood is kept and the gap between
+    the two optimizers is recorded as a reproducibility diagnostic.
     """
 
-    RE_FORMULAS = ['~' + '+'.join(FEATURES), '~x_energy', '~1']
+    OPTIMIZERS = ['powell', 'nm']
+    VC = {f: '0 + ' + f for f in FEATURES}
 
     def __init__(self, spec):
         self.spec = spec
@@ -555,41 +569,53 @@ class HierarchicalModel:
             f['y'], f['g'] = tf.ty(yr), n
             frames.append(f)
         df = pd.concat(frames, ignore_index=True)
-        self.result, self.re_formula = None, None
-        for re_f in self.RE_FORMULAS:
+        model = smf.mixedlm('y ~ ' + '+'.join(FEATURES), df, groups=df['g'],
+                            re_formula='1', vc_formula=self.VC)
+        fits = {}
+        for opt in self.OPTIMIZERS:
             try:
-                # Non-convergence is handled by the fallback chain below,
+                # Optimizer quality is judged by the REML log-likelihood,
                 # so statsmodels' ConvergenceWarnings are silenced here.
                 with warnings.catch_warnings():
                     warnings.simplefilter('ignore')
-                    r = smf.mixedlm('y ~ ' + '+'.join(FEATURES), df, groups=df['g'],
-                                    re_formula=re_f).fit(reml=True, method=['lbfgs'])
-                if r.converged and np.all(np.isfinite(r.fe_params)):
-                    self.result, self.re_formula = r, re_f
-                    break
+                    r = model.fit(reml=True, method=[opt], maxiter=5000)
             except Exception:
                 continue
+            if np.isfinite(r.llf) and np.all(np.isfinite(r.fe_params)):
+                fits[opt] = r
+        self.result = self.optimizer = None
+        self.llf = self.llf_gap = np.nan
+        self.re_formula = 'diag(intercept,' + ','.join(FEATURES) + ')'
+        if fits:
+            # max() keeps the first optimizer on exact ties (deterministic).
+            self.optimizer = max(fits, key=lambda o: fits[o].llf)
+            self.result = fits[self.optimizer]
+            self.llf = float(self.result.llf)
+            llfs = [r.llf for r in fits.values()]
+            self.llf_gap = float(max(llfs) - min(llfs)) if len(llfs) > 1 else np.nan
         return self
 
     def predict(self, node, Xraw):
         tf = self.tfs[node]
-        x = pd.Series(tf.tx(Xraw)[0], index=FEATURES)
+        x = tf.tx(Xraw)[0]
         if self.result is None:
             return tf.inv([0.0])
         fe = self.result.fe_params
-        pred = fe['Intercept'] + sum(fe[f] * x[f] for f in FEATURES)
-        for name, val in self.result.random_effects[node].items():
-            pred += val * (x[name] if name in FEATURES else 1.0)
+        re = self.result.random_effects[node]
+        pred = fe['Intercept'] + sum(fe[f] * x[j] for j, f in enumerate(FEATURES))
+        pred += re['Group']
+        for j, f in enumerate(FEATURES):
+            pred += re[f'{f}[{f}]'] * x[j]
         return tf.inv([pred])
 
 
 # ======================================================================
-#  FL (for reproduction and parameter-movement audit)
+# SUBMITTED-PAPER FL (for reproduction and parameter-movement audit)
 # ======================================================================
 
 def original_fl(X_train, y_train, graph, nodes, learning_rate, num_rounds,
                 lambda_param, personalization, ridge_alpha, clip_bound):
-    """Exact re-implementation of the previous algorithm (sklearn Ridge,
+    """Exact re-implementation of the submitted algorithm (sklearn Ridge,
     alpha=5; eta*lambda consensus step; rho blend; clipping). Returns the
     final and local parameters and whether clipping ever changed a value."""
     weights, original = {}, {}
@@ -800,9 +826,10 @@ class RollingOriginEvaluator:
                 for n in nodes:
                     add('Hierarchical', n, hm.predict(
                         n, test[n][FEATURES].values.reshape(1, -1).astype(float)),
-                        REFormula=hm.re_formula)
+                        REFormula=hm.re_formula, REOptimizer=hm.optimizer,
+                        RELogLik=hm.llf, RELogLikGap=hm.llf_gap)
 
-            # ----fixed full-history vs per-origin graph ----
+            # ---- submitted algorithm: fixed full-history vs per-origin graph ----
             if self.include_original:
                 Xs = {n: tfs[n].tx(train[n][0]) for n in nodes}
                 ys = {n: tfs[n].ty(train[n][1]) for n in nodes}
@@ -825,7 +852,7 @@ class RollingOriginEvaluator:
                     Xte = tfs[n].tx(test[n][FEATURES].values.reshape(1, -1).astype(float))
                     add('Localorig', n, tfs[n].inv(m.predict(Xte)))
 
-                # Earlier centralized baselines, reproduced verbatim:
+                # Submitted centralized baselines, reproduced verbatim:
                 # one global scaler, sklearn Ridge(alpha=5); FE adds
                 # drop-first dummies that Ridge also shrinks.
                 Xp = np.vstack([train[n][0] for n in nodes])
@@ -905,3 +932,4 @@ def aggregate(summary, group_cols=('Spec', 'Method')):
             'Mean_R2_OOS': g['R2_OOS_hist_mean'].mean(),
         })
     return summary.groupby(list(group_cols)).apply(agg, include_groups=False).reset_index()
+

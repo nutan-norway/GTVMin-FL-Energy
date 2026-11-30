@@ -1,0 +1,26 @@
+CountrySet   Spec  Countries   N   RSS_common  RSS_country  df1  df2        F            p
+   paper18 growth         18 486 15385.880932 13264.007893   51  414 1.298598 9.007266e-02
+   paper18 levels         18 486   205.181158   157.530796   51  414 2.455449 6.261332e-07
+    europe growth         30 810 20754.551328 17726.606977   87  690 1.354728 2.264734e-02
+    europe levels         30 810   327.116144   253.684773   87  690 2.295710 3.809136e-09
+
+Correlations with p < 0.05 (unadjusted):
+CountrySet   Spec            Outcome     Characteristic  n  Spearman_rho     p  p_Holm
+   paper18 growth         MeanDegree   log_energy_level 18        -0.763 0.000   0.003
+   paper18 levels         MeanDegree   log_energy_level 18        -0.763 0.000   0.003
+   paper18 levels MedianParamDistRel   energy_growth_sd 18         0.680 0.002   0.025
+    europe levels MedianParamDistRel   energy_growth_sd 30         0.524 0.003   0.039
+    europe levels         MeanDegree   log_energy_level 30        -0.462 0.010   0.133
+    europe growth         MeanDegree   log_energy_level 30        -0.462 0.010   0.133
+    europe levels MedianParamDistRel   log_energy_level 30        -0.439 0.015   0.183
+    europe levels MedianParamDistRel   gas_share_energy 29        -0.441 0.017   0.183
+    europe growth   PoolingCost_Hier   gas_share_energy 29         0.434 0.019   0.241
+    europe levels PoolingCost_Global   energy_growth_sd 30         0.425 0.019   0.249
+    europe growth         MeanDegree solar_share_energy 29        -0.425 0.021   0.258
+    europe levels         MeanDegree solar_share_energy 29        -0.425 0.021   0.258
+   paper18 growth MedianParamDistRel   log_energy_level 18        -0.527 0.025   0.319
+   paper18 levels    FLGain_vs_Local     energy_per_gdp 18        -0.513 0.030   0.384
+   paper18 levels    FLGain_vs_Local   oil_share_energy 17         0.522 0.032   0.384
+    europe levels MedianParamDistRel solar_share_energy 29        -0.379 0.042   0.424
+   paper18 levels MedianParamDistRel   log_energy_level 18        -0.482 0.043   0.514
+    europe growth    FLGain_vs_Local   log_energy_level 30        -0.363 0.048   0.630

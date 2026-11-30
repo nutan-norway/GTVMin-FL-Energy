@@ -1,6 +1,6 @@
 # Revised code for GTVMIN-FL Statistics
 # Author: Nutan Gupta, University of Inland Norway
-# Date: 18 November 2026
+# Date: 30 November 2026
 
 """
 Forecast-comparison statistics.
@@ -44,7 +44,7 @@ PAIRS = [('FL_similarity', 'Local'), ('FL_similarity', 'Persistence'),
          ('Pooled_LocalScale', 'Local'), ('Pooled_GlobalScale', 'Local'),
          ('FLorig_FixedGraph', 'Localorig'),
          ('FLorig_OriginGraph', 'FLorig_FixedGraph')]
-# FL versus the centralized baselines (Table II, lower panels). These use a
+# FL versus the centralized baselines. These use a
 # separate random stream so that adding them leaves the bootstrap CIs of the
 # comparisons above unchanged.
 EXTRA_PAIRS = [('FL_similarity', 'Hierarchical'),
@@ -160,6 +160,33 @@ def main():
                 r['p_DM_Holm'] = ph
             per_country += rows
             gm, lo, hi = block_bootstrap_gm(j, rng)
+            pooled.append({'CountrySet': cset, 'Spec': spec, 'A': a, 'B': b,
+                           'N': len(j), 'Countries': j['Country'].nunique(),
+                           'N_A_better_DM05': sum(r['DM'] < 0 and r['p_DM'] < 0.05 for r in rows),
+                           'N_B_better_DM05': sum(r['DM'] > 0 and r['p_DM'] < 0.05 for r in rows),
+                           'N_sig_Holm': sum(r['p_DM_Holm'] < 0.05 for r in rows),
+                           **cluster_mean_test(j),
+                           'GM_RelMSE': gm, 'GM_CI95_low': lo, 'GM_CI95_high': hi})
+    # FL versus the centralized baselines, with their own random stream.
+    rng_extra = np.random.default_rng(SEED + 1)
+    for (cset, spec), g in df.groupby(['CountrySet', 'Spec']):
+        methods = set(g['Method'])
+        for a, b in EXTRA_PAIRS:
+            if a not in methods or b not in methods:
+                continue
+            j = paired_frame(g, a, b)
+            rows = []
+            for c, jc in j.sort_values('Year').groupby('Country'):
+                dm, p = dm_test(jc['e_a'].values, jc['e_b'].values)
+                rows.append({'CountrySet': cset, 'Spec': spec, 'A': a, 'B': b,
+                             'Country': c, 'N': len(jc),
+                             'MSE_A': np.mean(jc['e_a'] ** 2),
+                             'MSE_B': np.mean(jc['e_b'] ** 2),
+                             'DM': dm, 'p_DM': p})
+            for r, ph in zip(rows, holm([r['p_DM'] for r in rows])):
+                r['p_DM_Holm'] = ph
+            per_country += rows
+            gm, lo, hi = block_bootstrap_gm(j, rng_extra)
             pooled.append({'CountrySet': cset, 'Spec': spec, 'A': a, 'B': b,
                            'N': len(j), 'Countries': j['Country'].nunique(),
                            'N_A_better_DM05': sum(r['DM'] < 0 and r['p_DM'] < 0.05 for r in rows),

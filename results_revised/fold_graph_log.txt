@@ -1,0 +1,9 @@
+Origins with the same selected lambda:
+                   sum  count
+CountrySet Spec              
+europe     growth   17     17
+           levels   17     17
+paper18    growth   16     17
+           levels   17     17
+CountrySet   Spec  Origin  Lambda_origin_graph  Lambda_fold_graphs  Same
+   paper18 growth    2006                 10.0               100.0 False
